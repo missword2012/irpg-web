@@ -1,0 +1,4 @@
+site/ruffle/
+*.swf
+*.apk
+.DS_Store
