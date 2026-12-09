@@ -249,6 +249,7 @@
     player = window.RufflePlayer.newest().createPlayer();
     window.__player = player;
     $("#stage").appendChild(player);
+    player.addEventListener("blur", releaseMoveKeys);
 
     const options = {
       autoplay: "on",
@@ -275,6 +276,47 @@
     } catch (e) {
       showError("游戏载入失败：" + (e && e.message ? e.message : e));
     }
+    focusPlayer();
+  }
+
+  // 方向键 / WASD 只有游戏获得焦点时才收得到：载入后、关掉菜单后把焦点还给游戏
+  function focusPlayer() {
+    if (player && $("#menu").hidden) {
+      try {
+        player.focus({ preventScroll: true });
+      } catch (e) {}
+    }
+  }
+
+  // [code, key]
+  const MOVE_KEY_LIST = [
+    ["ArrowLeft", "ArrowLeft"], ["ArrowRight", "ArrowRight"], ["ArrowUp", "ArrowUp"], ["ArrowDown", "ArrowDown"],
+    ["KeyW", "w"], ["KeyA", "a"], ["KeyS", "s"], ["KeyD", "d"],
+  ];
+  const MOVE_KEYS = new Set(MOVE_KEY_LIST.map(([code]) => code));
+
+  // 游戏失去焦点时，松开按键的 keyup 送不到游戏，主角会一直走下去：这时替它把移动键全部松开
+  function releaseMoveKeys() {
+    if (!player) return;
+    for (const [code, key] of MOVE_KEY_LIST) {
+      player.dispatchEvent(new KeyboardEvent("keyup", { key, code, bubbles: true }));
+    }
+  }
+
+  function bindMoveKeys() {
+    // 焦点不在游戏上时（比如刚点过右上角 ⋯）按方向键：把焦点交回游戏，按住的键随后的重复事件就能送到游戏
+    window.addEventListener("keydown", (ev) => {
+      if (!player || !MOVE_KEYS.has(ev.code) || !$("#menu").hidden) return;
+      if (document.activeElement === player) return;
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      ev.preventDefault();
+      focusPlayer();
+    });
+    window.addEventListener("blur", releaseMoveKeys);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) releaseMoveKeys();
+    });
   }
 
   function toggleFullscreen() {
@@ -327,7 +369,9 @@
 
     $("#menu-btn").addEventListener("click", () => {
       $("#menu").hidden = !$("#menu").hidden;
+      focusPlayer();
     });
+    bindMoveKeys();
 
     for (const el of $$("[data-act]")) {
       const act = el.dataset.act;
@@ -351,8 +395,15 @@
       } else {
         el.addEventListener("click", async () => {
           if (act === "export") exportSave();
-          else if (act === "fullscreen") toggleFullscreen();
-          else if (act === "close-menu") $("#menu").hidden = true;
+          else if (act === "fullscreen") {
+            toggleFullscreen();
+            $("#menu").hidden = true;
+            focusPlayer();
+          }
+          else if (act === "close-menu") {
+            $("#menu").hidden = true;
+            focusPlayer();
+          }
           else if (act === "forget") {
             if (!confirm("删除这个浏览器里保存的游戏文件？存档不受影响。")) return;
             await dbDel(DB_KEY);
