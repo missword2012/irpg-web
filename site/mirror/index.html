@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="robots" content="noindex">
+<title>IRPG 反射镜版 Web</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../app.css">
+</head>
+<body>
+<div id="stage"></div>
+
+<!-- 启动页：选择游戏文件 / 开始 -->
+<section id="launcher" class="panel" hidden>
+  <h1>IRPG 反射镜版 Web</h1>
+  <p id="launcher-status" class="muted">正在检查…</p>
+  <div id="pick-area" hidden>
+    <p>第一次在这个浏览器里玩，需要选择一次你自己打好补丁的反射镜版游戏文件 <code>MiyahoRPG64_web.swf</code>。文件只保存在本机浏览器里，不会上传。</p>
+    <label class="btn primary">选择游戏文件<input id="pick-input" type="file" hidden></label>
+  </div>
+  <button id="start-btn" class="btn primary" hidden>开始游戏</button>
+  <p id="launcher-error" class="error" hidden></p>
+  <p class="small muted">存档和 1.7.2 原版分开保存。<a href="../">← 1.7.2 原版</a></p>
+  <details class="more">
+    <summary>存档与设置</summary>
+    <div class="row">
+      <button class="btn" data-act="export">导出存档</button>
+      <label class="btn">导入存档<input data-act="import" type="file" accept=".json,application/json" hidden></label>
+    </div>
+    <div class="row">
+      <label class="btn">更换游戏文件<input data-act="replace" type="file" hidden></label>
+      <button class="btn" data-act="forget">删除已保存的游戏文件</button>
+    </div>
+  </details>
+</section>
+
+<!-- 游戏中的小菜单 -->
+<button id="menu-btn" aria-label="菜单" hidden>⋯</button>
+<section id="menu" class="panel" hidden>
+  <div class="row"><button class="btn" data-act="fullscreen">全屏 / 退出全屏</button></div>
+  <div class="row">
+    <button class="btn" data-act="export">导出存档</button>
+    <label class="btn">导入存档<input data-act="import" type="file" accept=".json,application/json" hidden></label>
+  </div>
+  <div class="row"><label class="btn">更换游戏文件<input data-act="replace" type="file" hidden></label></div>
+  <p class="muted small">导入存档或更换游戏文件后会自动重新载入。</p>
+  <div class="row"><button class="btn primary" data-act="close-menu">返回游戏</button></div>
+</section>
+
+<div id="toast" hidden></div>
+
+<script>window.IRPG_GAME_ID = "mirror";</script>
+<script src="../app.js"></script>
+</body>
+</html>

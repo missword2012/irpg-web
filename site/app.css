@@ -106,3 +106,5 @@ code { background: #333; padding: 1px 4px; border-radius: 3px; }
 }
 
 #toast[hidden] { display: none; }
+
+a { color: #8cb4ff; }

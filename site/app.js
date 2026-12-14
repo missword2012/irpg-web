@@ -1,16 +1,55 @@
-// IRPG 网页外壳
-// - 本地/局域网：同目录下有 InhureRPG_web.swf 就直接用
+// IRPG 网页外壳（1.7.2 原版和反射镜版共用）
+// - 本地/局域网：同目录下有打好补丁的 SWF 就直接用
 // - 公网（GitHub Pages）：不托管游戏文件，第一次由玩家选择自己打好补丁的 SWF，存进本机 IndexedDB，之后直接玩
 // - 存档就是 Ruffle 写在 localStorage 里的 SharedObject，这里提供导出/导入
+// 页面在载入本文件前设置 window.IRPG_GAME_ID 选择游戏：没设是 1.7.2（根目录），"mirror" 是反射镜版（mirror/）
 (() => {
   "use strict";
 
-  const GAME_URL = "InhureRPG_web.swf";
-  const DB_NAME = "irpg-web";
+  // 两个游戏在同一个网站上（同一个 origin），localStorage、IndexedDB、Service Worker 缓存都是共用的，所以：
+  // - 存档：反射镜版的 SWF 补丁把存档名改成了 mirror_*（见 mirror/pcode/save_names.py），这里按名字区分各自的存档
+  // - 游戏文件：各用各的 IndexedDB 数据库
+  const GAMES = {
+    irpg: {
+      swf: "InhureRPG_web.swf",
+      db: "irpg-web",
+      saveFormat: "irpg-web-save",
+      saveFile: "irpg-save",
+      saveNamePrefix: "",
+      ruffleBase: "",
+      sw: "sw.js",
+      // 补丁版 SWF 里才有的字符串：root.Const.WebNAStr 是补丁加的方法名
+      requireMarkers: [
+        ["WebNAStr", "这个 SWF 没打网页版补丁（可能是 APK 里的原版），在浏览器里跑不起来。\n请用 web/tools/build.sh 生成的 InhureRPG_web.swf。"],
+      ],
+      rejectMarkers: [
+        ["mirror_sodata", "这是反射镜版的游戏文件。请到反射镜版页面（网址后面加 mirror/）选择它。"],
+      ],
+    },
+    mirror: {
+      swf: "MiyahoRPG64_web.swf",
+      db: "irpg-mirror-web",
+      saveFormat: "irpg-mirror-web-save",
+      saveFile: "irpg-mirror-save",
+      saveNamePrefix: "mirror_",
+      ruffleBase: "../",
+      sw: "../sw.js?game=mirror",
+      requireMarkers: [
+        ["WebNAStr", "这个 SWF 没打网页版补丁（可能是 APK 里的原版），在浏览器里跑不起来。\n请用 mirror/tools/build.sh 生成的 MiyahoRPG64_web.swf。"],
+        ["mirror_sodata", "这是 1.7.2 原版的网页版文件，不是反射镜版。\n反射镜版请选择 mirror/tools/build.sh 生成的 MiyahoRPG64_web.swf；1.7.2 原版请回到上一级页面。"],
+      ],
+      rejectMarkers: [],
+    },
+  };
+  // 各游戏存档名的前缀（不带前缀的是 1.7.2）
+  const SAVE_NAME_PREFIXES = Object.values(GAMES).map((g) => g.saveNamePrefix).filter(Boolean);
+  const GAME = GAMES[window.IRPG_GAME_ID] || GAMES.irpg;
+
+  const GAME_URL = GAME.swf;
+  const DB_NAME = GAME.db;
   const DB_STORE = "files";
   const DB_KEY = "game.swf";
-  const PENDING_IMPORT = "irpg-web:pending-import";
-  const PATCH_MARKER = "WebNAStr"; // 补丁版 SWF 里才有的方法名（root.Const.WebNAStr）
+  const PENDING_IMPORT = GAME.db + ":pending-import";
 
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -90,12 +129,15 @@
     if (bytes.length < 8) return "文件太小，不是游戏文件。";
     const sig = String.fromCharCode(bytes[0], bytes[1], bytes[2]);
     if (sig !== "FWS" && sig !== "CWS" && sig !== "ZWS") {
-      return "这不是 SWF 文件。请选择打好补丁的 InhureRPG_web.swf。";
+      return `这不是 SWF 文件。请选择打好补丁的 ${GAME_URL}。`;
     }
     if (sig === "FWS") {
-      const marker = new TextEncoder().encode(PATCH_MARKER);
-      if (indexOfBytes(bytes, marker) === -1) {
-        return "这个 SWF 没打网页版补丁（可能是 APK 里的原版），在浏览器里跑不起来。\n请用 web/tools/build.sh 生成的 InhureRPG_web.swf。";
+      const has = (s) => indexOfBytes(bytes, new TextEncoder().encode(s)) !== -1;
+      for (const [marker, msg] of GAME.rejectMarkers) {
+        if (has(marker)) return msg;
+      }
+      for (const [marker, msg] of GAME.requireMarkers) {
+        if (!has(marker)) return msg;
       }
     }
     return "";
@@ -147,9 +189,16 @@
     return "#" + location.hostname;
   }
 
+  // 按存档名（最后一个 / 之后）判断是不是本游戏的存档
+  function isOwnSave(suffix) {
+    const name = suffix.slice(suffix.lastIndexOf("/") + 1);
+    if (GAME.saveNamePrefix) return name.startsWith(GAME.saveNamePrefix);
+    return !SAVE_NAME_PREFIXES.some((p) => name.startsWith(p));
+  }
+
   function saveKeys() {
     const prefix = savePrefix();
-    return Object.keys(localStorage).filter((k) => k.startsWith(prefix + "/"));
+    return Object.keys(localStorage).filter((k) => k.startsWith(prefix + "/") && isOwnSave(k.slice(prefix.length)));
   }
 
   function exportSave() {
@@ -162,7 +211,7 @@
     const items = {};
     for (const k of keys) items[k.slice(prefix.length)] = localStorage.getItem(k);
     const payload = {
-      format: "irpg-web-save",
+      format: GAME.saveFormat,
       version: 1,
       exportedAt: new Date().toISOString(),
       from: location.host,
@@ -171,7 +220,7 @@
     const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
     const d = new Date();
     const pad = (n) => String(n).padStart(2, "0");
-    const name = `irpg-save-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
+    const name = `${GAME.saveFile}-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = name;
@@ -190,11 +239,15 @@
       toast("存档文件读不出来（不是 JSON）。");
       return;
     }
-    if (!payload || payload.format !== "irpg-web-save" || !payload.items || typeof payload.items !== "object") {
+    if (payload && payload.format !== GAME.saveFormat && Object.values(GAMES).some((g) => g.saveFormat === payload.format)) {
+      toast(GAME === GAMES.mirror ? "这是 1.7.2 原版的存档，不能导入反射镜版。" : "这是反射镜版的存档，请到反射镜版页面导入。", 5000);
+      return;
+    }
+    if (!payload || payload.format !== GAME.saveFormat || !payload.items || typeof payload.items !== "object") {
       toast("这不是 IRPG 网页版导出的存档。");
       return;
     }
-    const names = Object.keys(payload.items).filter((k) => k.startsWith("/") && typeof payload.items[k] === "string");
+    const names = Object.keys(payload.items).filter((k) => k.startsWith("/") && isOwnSave(k) && typeof payload.items[k] === "string");
     if (!names.length) {
       toast("存档文件是空的。");
       return;
@@ -223,11 +276,11 @@
     window.RufflePlayer = window.RufflePlayer || {};
     window.RufflePlayer.config = {
       polyfills: false,
-      publicPath: new URL("ruffle/", location.href).href,
+      publicPath: new URL(GAME.ruffleBase + "ruffle/", location.href).href,
     };
     return new Promise((resolve, reject) => {
       const s = document.createElement("script");
-      s.src = "ruffle/ruffle.js";
+      s.src = GAME.ruffleBase + "ruffle/ruffle.js";
       s.onload = () => resolve();
       s.onerror = () => reject(new Error("Ruffle 加载失败"));
       document.head.appendChild(s);
@@ -420,7 +473,7 @@
     // 本机开发时默认不启用，免得缓存住旧文件；加 ?sw=1 可以测试
     const enabled = local ? params.get("sw") === "1" : location.protocol === "https:";
     if (!enabled) return;
-    navigator.serviceWorker.register("sw.js").catch(() => {});
+    navigator.serviceWorker.register(GAME.sw, { scope: "./" }).catch(() => {});
   }
 
   async function boot() {

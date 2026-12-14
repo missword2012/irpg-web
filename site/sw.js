@@ -1,7 +1,16 @@
 // 离线缓存：外壳文件走"先网络、失败用缓存"，Ruffle 文件走"先缓存"（文件名带哈希，版本固定）。
 // 游戏文件本身在 IndexedDB 里，不经过这里。
-const VERSION = "irpg-web-v1";
-const SHELL = ["./", "index.html", "app.js", "app.css", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "icon-180.png", "ruffle/ruffle.js"];
+// 1.7.2（根目录，注册 sw.js）和反射镜版（mirror/，注册 sw.js?game=mirror，scope 是 mirror/）共用这个脚本，
+// 各用各的缓存。同一个网站下缓存存储是共用的，所以只清理自己名下的旧版本。
+const GAME = new URL(self.location.href).searchParams.get("game") === "mirror" ? "mirror" : "irpg";
+const CACHE_PREFIX = GAME === "mirror" ? "irpg-mirror-web-" : "irpg-web-";
+const VERSION = CACHE_PREFIX + "v2";
+// 路径相对本脚本（站点根目录）
+const COMMON = ["app.js", "app.css", "icon.svg", "icon-192.png", "icon-512.png", "icon-180.png", "ruffle/ruffle.js"];
+const SHELL = GAME === "mirror"
+  ? ["mirror/", "mirror/index.html", "mirror/manifest.webmanifest", ...COMMON]
+  : ["./", "index.html", "manifest.webmanifest", ...COMMON];
+const FALLBACK = GAME === "mirror" ? "mirror/index.html" : "index.html";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -12,7 +21,9 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(
+      keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== VERSION).map((k) => caches.delete(k))
+    ))
   );
   self.clients.claim();
 });
@@ -26,13 +37,10 @@ self.addEventListener("fetch", (event) => {
 
   if (url.pathname.includes("/ruffle/")) {
     event.respondWith(
-      caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(VERSION).then((c) => c.put(req, copy));
-        }
+      caches.open(VERSION).then((cache) => cache.match(req).then((hit) => hit || fetch(req).then((res) => {
+        if (res.ok) cache.put(req, res.clone());
         return res;
-      }))
+      })))
     );
     return;
   }
@@ -44,6 +52,8 @@ self.addEventListener("fetch", (event) => {
         caches.open(VERSION).then((c) => c.put(req, copy));
       }
       return res;
-    }).catch(() => caches.match(req).then((hit) => hit || caches.match("index.html")))
+    }).catch(() => caches.open(VERSION).then((cache) =>
+      cache.match(req).then((hit) => hit || cache.match(FALLBACK))
+    ))
   );
 });
