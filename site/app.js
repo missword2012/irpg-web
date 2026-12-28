@@ -1,13 +1,13 @@
-// IRPG 网页外壳（1.7.2 原版和反射镜版共用）
+// IRPG 网页外壳（1.7.2 原版、反射镜版、欧皇版共用）
 // - 本地/局域网：同目录下有打好补丁的 SWF 就直接用
 // - 公网（GitHub Pages）：不托管游戏文件，第一次由玩家选择自己打好补丁的 SWF，存进本机 IndexedDB，之后直接玩
 // - 存档就是 Ruffle 写在 localStorage 里的 SharedObject，这里提供导出/导入
-// 页面在载入本文件前设置 window.IRPG_GAME_ID 选择游戏：没设是 1.7.2（根目录），"mirror" 是反射镜版（mirror/）
+// 页面在载入本文件前设置 window.IRPG_GAME_ID 选择游戏：没设是 1.7.2（根目录），"mirror" 是反射镜版（mirror/），"ouhuang" 是欧皇版（ouhuang/）
 (() => {
   "use strict";
 
   // 两个游戏在同一个网站上（同一个 origin），localStorage、IndexedDB、Service Worker 缓存都是共用的，所以：
-  // - 存档：反射镜版的 SWF 补丁把存档名改成了 mirror_*（见 mirror/pcode/save_names.py），这里按名字区分各自的存档
+  // - 存档：反射镜版 / 欧皇版的 SWF 补丁分别把存档名改成了 mirror_* / ouhuang_*，这里按名字区分各自的存档
   // - 游戏文件：各用各的 IndexedDB 数据库
   const GAMES = {
     irpg: {
@@ -24,6 +24,7 @@
       ],
       rejectMarkers: [
         ["mirror_sodata", "这是反射镜版的游戏文件。请到反射镜版页面（网址后面加 mirror/）选择它。"],
+        ["ouhuang_sodata", "这是欧皇版的游戏文件。请到欧皇版页面（网址后面加 ouhuang/）选择它。"],
       ],
     },
     mirror: {
@@ -38,7 +39,25 @@
         ["WebNAStr", "这个 SWF 没打网页版补丁（可能是 APK 里的原版），在浏览器里跑不起来。\n请用 mirror/tools/build.sh 生成的 MiyahoRPG64_web.swf。"],
         ["mirror_sodata", "这是 1.7.2 原版的网页版文件，不是反射镜版。\n反射镜版请选择 mirror/tools/build.sh 生成的 MiyahoRPG64_web.swf；1.7.2 原版请回到上一级页面。"],
       ],
-      rejectMarkers: [],
+      rejectMarkers: [
+        ["ouhuang_sodata", "这是欧皇版的游戏文件。请到欧皇版页面（网址后面加 ouhuang/）选择它。"],
+      ],
+    },
+    ouhuang: {
+      swf: "MiyahoRPG64_ouhuang.swf",
+      db: "irpg-ouhuang-web",
+      saveFormat: "irpg-ouhuang-web-save",
+      saveFile: "irpg-ouhuang-save",
+      saveNamePrefix: "ouhuang_",
+      ruffleBase: "../",
+      sw: "../sw.js?game=ouhuang",
+      requireMarkers: [
+        ["WebNAStr", "这个 SWF 没打网页版补丁（可能是 APK 里的原版），在浏览器里跑不起来。\n请用 ouhuang/tools/build.sh 生成的 MiyahoRPG64_ouhuang.swf。"],
+        ["ouhuang_sodata", "这是其他版本的游戏文件，不是欧皇版。\n欧皇版请选择 ouhuang/tools/build.sh 生成的 MiyahoRPG64_ouhuang.swf。"],
+      ],
+      rejectMarkers: [
+        ["mirror_sodata", "这是反射镜版的游戏文件。请到反射镜版页面（网址后面加 mirror/）选择它。"],
+      ],
     },
   };
   // 各游戏存档名的前缀（不带前缀的是 1.7.2）
@@ -240,7 +259,7 @@
       return;
     }
     if (payload && payload.format !== GAME.saveFormat && Object.values(GAMES).some((g) => g.saveFormat === payload.format)) {
-      toast(GAME === GAMES.mirror ? "这是 1.7.2 原版的存档，不能导入反射镜版。" : "这是反射镜版的存档，请到反射镜版页面导入。", 5000);
+      toast("这是其他版本的存档，不能在这个页面导入。请到对应版本的页面导入。", 5000);
       return;
     }
     if (!payload || payload.format !== GAME.saveFormat || !payload.items || typeof payload.items !== "object") {
