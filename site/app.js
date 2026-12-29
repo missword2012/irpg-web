@@ -11,6 +11,7 @@
   // - 游戏文件：各用各的 IndexedDB 数据库
   const GAMES = {
     irpg: {
+      label: "1.7.2 原版",
       swf: "InhureRPG_web.swf",
       db: "irpg-web",
       saveFormat: "irpg-web-save",
@@ -28,6 +29,7 @@
       ],
     },
     mirror: {
+      label: "反射镜版",
       swf: "MiyahoRPG64_web.swf",
       db: "irpg-mirror-web",
       saveFormat: "irpg-mirror-web-save",
@@ -44,6 +46,7 @@
       ],
     },
     ouhuang: {
+      label: "欧皇版",
       swf: "MiyahoRPG64_ouhuang.swf",
       db: "irpg-ouhuang-web",
       saveFormat: "irpg-ouhuang-web-save",
@@ -223,7 +226,15 @@
   function exportSave() {
     const keys = saveKeys();
     if (!keys.length) {
-      toast("这个浏览器里还没有存档。");
+      const prefix = savePrefix();
+      const other = Object.keys(localStorage)
+        .filter((k) => k.startsWith(prefix + "/") && !isOwnSave(k.slice(prefix.length)))
+        .map((k) => k.slice(k.lastIndexOf("/") + 1));
+      if (other.length) {
+        toast(`当前页面是「${GAME.label}」，浏览器里只有其他版本的存档（${other.slice(0, 3).join("、")}）。请到对应版本的页面导出。`, 8000);
+      } else {
+        toast(`这个浏览器里还没有「${GAME.label}」的存档。请确认：① 在玩这个游戏的同一个浏览器、同一网址打开本页（当前 ${location.host}）；② 已经进入过游戏（进地图后会自动存档）；③ 不是无痕窗口或清除过站点数据。手机和电脑的存档不互通。`, 10000);
+      }
       return;
     }
     const prefix = savePrefix();
